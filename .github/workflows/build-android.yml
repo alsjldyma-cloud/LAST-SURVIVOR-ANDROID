@@ -14,6 +14,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     container:
       image: barichello/godot-ci:4.2.2
 
@@ -21,14 +22,49 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Configure Android and Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.2.2.stable"
+          mkdir -p "$HOME/.config/godot"
+
+          TEMPLATE_SOURCE="/root/.local/share/godot/export_templates/4.2.2.stable"
+
+          if [ ! -f "$TEMPLATE_SOURCE/android_debug.apk" ]; then
+            echo "Android debug template is missing from the image."
+            exit 1
+          fi
+
+          cp -a "$TEMPLATE_SOURCE/." \
+            "$HOME/.local/share/godot/export_templates/4.2.2.stable/"
+
+          cat > "$HOME/.config/godot/editor_settings-4.2.tres" <<'SETTINGS'
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
+          export/android/android_sdk_path = "/usr/lib/android-sdk"
+          export/android/debug_keystore = "/root/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          SETTINGS
+
+          test -d "/usr/lib/android-sdk/platforms"
+          test -d "/usr/lib/jvm/java-17-openjdk-amd64"
+
+          echo "Android tools configured."
+
       - name: Extract game
         shell: bash
         run: |
           set -euo pipefail
+
           ZIP_FILE="$GITHUB_WORKSPACE/LAST_SURVIVOR_4.0_STARTER_ANDROID_CHECKED.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "Game ZIP not found"
+            echo "Game ZIP file not found."
             exit 1
           fi
 
@@ -38,38 +74,21 @@ jobs:
           PROJECT_FILE="$(find "$RUNNER_TEMP/game" -type f -name project.godot | head -n 1)"
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "project.godot not found"
+            echo "project.godot not found."
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$PROJECT_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Create Android keystore
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.android"
-
-          keytool -genkeypair \
-            -keystore "$HOME/.android/debug.keystore" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-
-          echo "DEBUG_KEYSTORE=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
-
       - name: Create export preset
         shell: bash
         run: |
           set -euo pipefail
+
           mkdir -p "$PROJECT_DIR/build"
 
-          cat > "$PROJECT_DIR/export_presets.cfg" <<PRESET
+          cat > "$PROJECT_DIR/export_presets.cfg" <<'PRESET'
           [preset.0]
           name="Android"
           platform="Android"
@@ -94,21 +113,23 @@ jobs:
           package/unique_name="com.lastsurvivor.game"
           package/name="LAST SURVIVOR"
           package/signed=true
-          keystore/debug="$DEBUG_KEYSTORE"
-          keystore/debug_user="androiddebugkey"
-          keystore/debug_password="android"
           PRESET
 
       - name: Import project
         shell: bash
         run: |
           set -euo pipefail
-          godot --headless --editor --path "$PROJECT_DIR" --quit
+
+          godot --headless \
+            --editor \
+            --path "$PROJECT_DIR" \
+            --quit
 
       - name: Export Android APK
         shell: bash
         run: |
           set -euo pipefail
+
           godot --headless \
             --path "$PROJECT_DIR" \
             --export-debug "Android" \
