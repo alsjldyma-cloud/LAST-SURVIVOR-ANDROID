@@ -1,0 +1,53 @@
+
+name: Build LAST SURVIVOR Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "LAST_SURVIVOR_4.0_STARTER_ANDROID_CHECKED.zip"
+      - ".github/workflows/build-android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.2.2
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Find and extract game
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$GITHUB_WORKSPACE/LAST_SURVIVOR_4.0_STARTER_ANDROID_CHECKED.zip"
+          test -f "$ZIP_FILE"
+          mkdir -p "$RUNNER_TEMP/game"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/game"
+          PROJECT_FILE="$(find "$RUNNER_TEMP/game" -name project.godot -type f | head -n 1)"
+          test -n "$PROJECT_FILE"
+          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Import project
+        run: |
+          set -euo pipefail
+          godot --headless --editor --path "$PROJECT_DIR" --quit
+
+      - name: Export Android APK
+        run: |
+          set -euo pipefail
+          mkdir -p "$PROJECT_DIR/build"
+          godot --headless --path "$PROJECT_DIR" --export-debug "Android" "$PROJECT_DIR/build/LastSurvivor.apk"
+          test -s "$PROJECT_DIR/build/LastSurvivor.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LAST-SURVIVOR-ANDROID-APK
+          path: ${{ env.PROJECT_DIR }}/build/LastSurvivor.apk
+          if-no-files-found: error
