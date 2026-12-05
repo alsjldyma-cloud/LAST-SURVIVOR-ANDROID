@@ -14,7 +14,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     container:
       image: barichello/godot-ci:4.2.2
 
@@ -22,39 +21,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Configure Android and Godot
+      - name: Check Android tools
         shell: bash
         run: |
           set -euo pipefail
+          export HOME=/root
 
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.2.2.stable"
-          mkdir -p "$HOME/.config/godot"
+          test -f /root/.local/share/godot/export_templates/4.2.2.stable/android_debug.apk
+          test -f /root/.local/share/godot/export_templates/4.2.2.stable/android_release.apk
+          test -f /root/debug.keystore
+          test -d /usr/lib/android-sdk/build-tools/33.0.2
+          test -d /usr/lib/jvm/java-17-openjdk-amd64
 
-          TEMPLATE_SOURCE="/root/.local/share/godot/export_templates/4.2.2.stable"
-
-          if [ ! -f "$TEMPLATE_SOURCE/android_debug.apk" ]; then
-            echo "Android debug template is missing from the image."
-            exit 1
-          fi
-
-          cp -a "$TEMPLATE_SOURCE/." \
-            "$HOME/.local/share/godot/export_templates/4.2.2.stable/"
-
-          cat > "$HOME/.config/godot/editor_settings-4.2.tres" <<'SETTINGS'
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
-          export/android/android_sdk_path = "/usr/lib/android-sdk"
-          export/android/debug_keystore = "/root/debug.keystore"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
-          SETTINGS
-
-          test -d "/usr/lib/android-sdk/platforms"
-          test -d "/usr/lib/jvm/java-17-openjdk-amd64"
-
-          echo "Android tools configured."
+          echo "Godot Android tools are ready."
 
       - name: Extract game
         shell: bash
@@ -64,7 +43,7 @@ jobs:
           ZIP_FILE="$GITHUB_WORKSPACE/LAST_SURVIVOR_4.0_STARTER_ANDROID_CHECKED.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "Game ZIP file not found."
+            echo "Game ZIP file not found in repository root."
             exit 1
           fi
 
@@ -74,14 +53,14 @@ jobs:
           PROJECT_FILE="$(find "$RUNNER_TEMP/game" -type f -name project.godot | head -n 1)"
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "project.godot not found."
+            echo "project.godot was not found."
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$PROJECT_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Create export preset
+      - name: Create Android export preset
         shell: bash
         run: |
           set -euo pipefail
@@ -115,10 +94,11 @@ jobs:
           package/signed=true
           PRESET
 
-      - name: Import project
+      - name: Import game project
         shell: bash
         run: |
           set -euo pipefail
+          export HOME=/root
 
           godot --headless \
             --editor \
@@ -129,6 +109,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export HOME=/root
 
           godot --headless \
             --path "$PROJECT_DIR" \
